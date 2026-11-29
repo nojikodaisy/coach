@@ -95,8 +95,9 @@ h1{margin:0;font-size:clamp(28px,6vw,40px);line-height:1.05;letter-spacing:-.02e
 <div class="set">
   <label for="vsel">Voix</label><select id="vsel"></select><button class="var" id="vtest">Tester</button>
   <button class="var" id="notif" aria-pressed="false" hidden>Notification</button>
+  <button class="var" id="pocket" aria-pressed="true">Mode poche</button>
 </div>
-<p class="note">Lance ta musique d'abord, puis Coach : la voix passe par-dessus. Garde l'écran allumé de préférence ; écran verrouillé, la notification suit le bloc en cours.</p>
+<p class="note" id="note">Lance ta musique d'abord, puis Coach : la voix passe par-dessus. Avec le mode poche, la séance continue écran éteint.</p>
 <script>
 {
 /* ───────── Programmes ─────────
@@ -234,6 +235,20 @@ function beep(f = 880, d = .12, at = 0) {
     o.start(t); o.stop(t+d+.02);
   } catch (e) {}
 }
+/* Mode poche : un son continu très grave et très faible (inaudible) pendant la séance.
+   Android considère alors que Coach « joue du son » et la laisse tourner écran éteint,
+   comme un lecteur de musique. Sans lui, Chrome endort l'appli quand l'écran s'éteint. */
+let pocket = store.get('pocket', true), hum = null;
+function humOn() {
+  if (!pocket || !ac || hum) return;
+  try {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = 30; g.gain.value = .003;
+    o.connect(g).connect(ac.destination); o.start(); hum = o;
+  } catch (e) {}
+}
+function humOff() { try { hum && hum.stop(); } catch (e) {} hum = null; }
+
 function announce(i) {
   const b = sess().blocks;
   if (i >= b.length) { speak('Séance terminée. Bravo, tu peux être fière de toi !'); beep(660, .15); beep(880, .15, .18); beep(1100, .3, .36); return; }
@@ -286,7 +301,7 @@ function draw() {
   if (running && i !== cur) { cur = i; cues = {}; changed = true; announce(i); }
 
   if (i >= b.length) {
-    if (running) { running = false; acc = t; done[wk] = (done[wk] || 0) + 1; store.set(pk('done'), done); renderWeeks(); releaseLock(); clearNotif(); }
+    if (running) { running = false; acc = t; done[wk] = (done[wk] || 0) + 1; store.set(pk('done'), done); renderWeeks(); releaseLock(); humOff(); clearNotif(); }
     $('stage').className = 'stage';
     $('phase').textContent = 'Bravo !';
     $('time').textContent = '0:00';
@@ -316,14 +331,24 @@ function draw() {
 }
 
 /* ───────── Contrôles ───────── */
-async function getLock() { try { lock = await navigator.wakeLock.request('screen'); } catch (e) {} }
-function releaseLock() { try { lock && lock.release(); } catch (e) {} lock = null; }
+const NOTE = $('note').textContent;
+function showState() {                        // dit clairement si l'écran va rester allumé
+  if (!running) { $('note').textContent = NOTE; return; }
+  const on = lock && !lock.released;
+  $('note').textContent = (on ? 'Écran maintenu allumé.' : 'L\'écran peut s\'éteindre.')
+    + (pocket ? ' Mode poche : la séance continue écran éteint.' : ' Sans le mode poche, la voix s\'arrête écran éteint.');
+}
+async function getLock() {
+  try { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', showState); } catch (e) { lock = null; }
+  showState();
+}
+function releaseLock() { try { lock && lock.release(); } catch (e) {} lock = null; showState(); }
 function setTo(e) { acc = Math.max(0, Math.min(total(), e)); t0 = Date.now(); cur = running ? -1 : cur; draw(); }
-function reset() { running = false; acc = 0; cur = -1; cues = {}; releaseLock(); clearNotif(); try { speechSynthesis.cancel(); } catch (e) {} draw(); }
+function reset() { running = false; acc = 0; cur = -1; cues = {}; releaseLock(); humOff(); clearNotif(); try { speechSynthesis.cancel(); } catch (e) {} draw(); }
 function togglePlay() {
   audioOn();
-  if (running) { acc = elapsed(); running = false; releaseLock(); speak('Pause'); }
-  else { if (acc >= total()) acc = 0; t0 = Date.now(); running = true; cur = -1; getLock(); }
+  if (running) { acc = elapsed(); running = false; releaseLock(); humOff(); speak('Pause'); }
+  else { if (acc >= total()) acc = 0; t0 = Date.now(); running = true; cur = -1; getLock(); humOn(); }
   draw();
   if (!running) notify();
 }
@@ -375,6 +400,12 @@ $('notif').addEventListener('click', async () => {
   }
   renderNotifBtn();
 });
+$('pocket').addEventListener('click', () => {
+  pocket = !pocket; store.set('pocket', pocket);
+  $('pocket').setAttribute('aria-pressed', pocket);
+  if (pocket && running) { audioOn(); humOn(); } else humOff();
+  showState();
+});
 document.addEventListener('keydown', e => { if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); togglePlay(); } });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && running) { getLock(); draw(); }
@@ -404,6 +435,7 @@ try {
 
 /* ───────── Démarrage ───────── */
 $('voice').setAttribute('aria-pressed', voiceOn);
+$('pocket').setAttribute('aria-pressed', pocket);
 fillVoices();
 try { speechSynthesis.addEventListener('voiceschanged', fillVoices); } catch (e) {}
 renderWeeks(); renderTrack(); draw();
