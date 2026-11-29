@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ff5b45">
+<meta name="description" content="Chrono course / marche avec annonces vocales">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Coach">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Coach</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icons/favicon-64.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400;62..125,600;62..125,800&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday, calm and sporty: a tool you glance at mid-run
+   IDEA a running watch face: the whole screen turns the colour of what you must do now
+   PICTURE giant countdown on a full-bleed colour field + a track strip of every block of the session
+   COLOUR coral #ff5b45 = courir, lilac #a594f9 = marcher, ink #17121a, white / night #131016
+   TYPE Archivo, condensed width for numbers, normal width for text
+   LAYOUT top: title + week strip; middle: stage (phase, time, next, track); bottom: controls. Phone: same, stacked */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#131016);--ink:light-dark(#17121a,#f4eff5);--mute:light-dark(#6d6470,#a79fab);--line:light-dark(#ebe6ec,#2a2430);--chip:light-dark(#f5f2f6,#1d1921);--run:#ff5b45;--walk:#a594f9;--on:#17121a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+header{padding:max(18px,env(safe-area-inset-top)) max(16px,4vw) 10px}
+.top{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+h1{margin:0;font-size:clamp(28px,6vw,40px);line-height:1.05;letter-spacing:-.02em;font-weight:800;font-stretch:80%}
+.race{color:var(--mute);font-size:14px;white-space:nowrap}
+.weeks{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding:14px 2px 6px;scrollbar-width:none}
+.weeks::-webkit-scrollbar{display:none}
+.wk{flex:none;scroll-snap-align:start;border:0;background:var(--chip);border-radius:14px;padding:8px 12px;min-width:66px;min-height:52px;text-align:left;line-height:1.15}
+.wk b{display:block;font-size:16px;font-stretch:80%}
+.wk span{font-size:13px;color:var(--mute)}
+.wk[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.wk[aria-pressed=true] span{color:inherit;opacity:.7}
+.wk.done b::after{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--run);margin-left:6px;vertical-align:2px}
+.desc{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.var{border:1.5px solid var(--line);background:none;border-radius:999px;padding:8px 14px;min-height:40px;font-size:15px}
+.var[aria-pressed=true]{border-color:var(--ink);font-weight:600}
+.stage{flex:1;display:flex;flex-direction:column;justify-content:center;gap:clamp(8px,2vh,18px);padding:clamp(20px,4vh,40px) max(16px,4vw);background:var(--chip);color:var(--ink);transition:background .5s}
+.stage.run{background:var(--run);color:var(--on)}
+.stage.walk{background:var(--walk);color:var(--on)}
+@media(prefers-reduced-motion:reduce){.stage{transition:none}}
+.phase{font-size:clamp(40px,11vw,84px);font-weight:800;font-stretch:75%;line-height:1;letter-spacing:-.02em}
+.time{font-size:clamp(96px,30vw,230px);font-weight:800;font-stretch:62%;line-height:.9;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.next{font-size:17px;opacity:.8;min-height:26px}
+.track{display:flex;gap:3px;height:22px;margin-top:6px}
+.seg{position:relative;border-radius:4px;background:color-mix(in srgb,currentColor 18%,transparent);overflow:hidden}
+.seg.r{background:color-mix(in srgb,currentColor 38%,transparent)}
+.seg i{position:absolute;inset:0;width:0;background:currentColor}
+.stats{display:flex;justify-content:space-between;gap:12px;font-size:15px;opacity:.85;font-variant-numeric:tabular-nums;flex-wrap:wrap}
+.stats span{white-space:nowrap}
+.ctrl{display:flex;align-items:center;justify-content:center;gap:clamp(14px,5vw,36px);padding:16px max(16px,4vw)}
+.round{width:56px;height:56px;border-radius:50%;border:1.5px solid var(--line);background:none;display:grid;place-items:center}
+.play{width:84px;height:84px;border-radius:50%;border:0;background:var(--ink);color:var(--bg);display:grid;place-items:center}
+.round svg,.play svg{width:24px;height:24px;fill:currentColor}
+.play svg{width:34px;height:34px}
+.voice{position:relative}
+.voice[aria-pressed=false]::after{content:"";position:absolute;width:30px;height:2px;background:currentColor;transform:rotate(-45deg)}
+.set{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;padding:0 16px 10px}
+.set label{font-size:15px;color:var(--mute)}
+.set select{font:inherit;font-size:16px;color:var(--ink);background:var(--chip);border:1.5px solid var(--line);border-radius:12px;padding:8px 10px;min-height:44px;max-width:min(320px,70vw)}
+.note{text-align:center;color:var(--mute);font-size:13px;padding:0 16px max(12px,env(safe-area-inset-bottom));margin:0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><h1>Coach</h1><span class="race" id="race"></span></div>
+  <div class="weeks" id="weeks" role="group" aria-label="Semaines"></div>
+  <div class="desc" id="vars"></div>
+</header>
+<main class="stage" id="stage" aria-live="polite">
+  <div class="phase" id="phase">Prête ?</div>
+  <div class="time" id="time">0:00</div>
+  <div class="next" id="next"></div>
+  <div class="track" id="track"></div>
+  <div class="stats"><span id="el">Écoulé 0:00</span><span id="bk"></span><span id="rest">Reste 0:00</span></div>
+</main>
+<div class="ctrl">
+  <button class="round" id="reset" aria-label="Recommencer"><svg viewBox="0 0 24 24"><path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg></button>
+  <button class="round" id="prev" aria-label="Bloc précédent"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zM9.5 12 18 18V6z"/></svg></button>
+  <button class="play" id="play" aria-label="Démarrer"><svg viewBox="0 0 24 24" id="pi"><path d="M8 5v14l11-7z"/></svg></button>
+  <button class="round" id="skip" aria-label="Bloc suivant"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6zM16 6h2v12h-2z"/></svg></button>
+  <button class="round voice" id="voice" aria-pressed="true" aria-label="Voix"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg></button>
+</div>
+<div class="set">
+  <label for="vsel">Voix</label><select id="vsel"></select><button class="var" id="vtest">Tester</button>
+  <button class="var" id="notif" aria-pressed="false" hidden>Notification</button>
+</div>
+<p class="note">Lance ta musique d'abord, puis Coach : la voix passe par-dessus. Garde l'écran allumé de préférence ; écran verrouillé, la notification suit le bloc en cours.</p>
+<script>
+{
+/* ───────── Programmes ─────────
+   Un programme = un nom, une date de début (lundi de la semaine 1), un objectif
+   facultatif, et une liste de semaines. Chaque semaine propose 1 ou 2 séances.
+   Pour en ajouter un autre : un nouvel objet dans PROGRAMS. */
+
+// Aides pour écrire les séances
+const R = (run, walk, n) => {              // fractionné : run min / walk min × n
+  const b = [];
+  for (let i = 0; i < n; i++) { b.push(['run', run*60]); if (i < n-1) b.push(['walk', walk*60]); }
+  return b;
+};
+const C = min => [['run', min*60]];          // course continue
+const S = (name, blocks, info) => ({ name, info, blocks: [['warm', 300], ...blocks, ['cool', 300]] });
+const short = min => S('Séance de '+min+' min', C(min));
+const long = (km, min) => S('Sortie longue '+km+' km', C(min), 'Environ '+min+' min à allure douce, cours jusqu\'à '+km+' km');
+
+const PROGRAMS = [{
+  id: '10k',
+  name: 'Premier 10 km',
+  start: new Date(2026, 10, 30),             // lundi 30 nov 2026
+  goal: { date: new Date(2027, 4, 23), label: '23 mai' },
+  weeks: [
+    [S('2 min / 1 min × 8', R(2,1,8))],
+    [S('3 min / 1 min × 6', R(3,1,6))],
+    [S('4 min / 1 min × 5', R(4,1,5))],
+    [S('5 min / 1 min × 4', R(5,1,4))],
+    [S('5 min / 1 min × 5', R(5,1,5))],
+    [S('8 min / 1 min × 3', R(8,1,3))],
+    [S('10 min / 1 min × 3', R(10,1,3))],
+    [S('12 min / 1 min × 2 + 5 min', [...R(12,1,2), ['walk',60], ['run',300]])],
+    [S('20 min sans t\'arrêter', C(20))],
+    [short(22)],
+    [short(25)],
+    [short(25), short(28)],
+    [short(30)],
+    [short(30), short(33)],
+    [S('Semaine légère, 25 min', C(25))],
+    [S('35 min en continu', C(35))],
+    [short(30), short(40)],
+    [short(30), long(7, 53)],
+    [short(30), long(7.5, 56)],
+    [short(30), long(8, 60)],
+    [S('Semaine légère, 30 min', C(30))],
+    [short(30), long(9, 68)],
+    [short(30), long(10, 75)],
+    [short(30), long(7, 53)],
+    [S('Séance légère, 20 min', C(20)), S('Jour J : 10 km', C(75), 'Environ 75 min, profite !')]
+  ]
+}];
+
+/* ───────── Outils ───────── */
+const $ = id => document.getElementById(id);
+const DAY = 864e5;
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('coach-'+k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('coach-'+k, JSON.stringify(v)); } catch (e) {} }
+};
+const fd = d => d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }).replace('.', '');
+const mmss = s => {
+  s = Math.max(0, Math.ceil(s));
+  const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = String(s%60).padStart(2, '0');
+  return h ? h+':'+String(m).padStart(2, '0')+':'+x : m+':'+x;
+};
+const dur = s => s >= 60 ? (s%60 ? mmss(s) : (s/60)+(s === 60 ? ' minute' : ' minutes')) : s+' secondes';
+const lab = { run: 'Cours', walk: 'Marche', warm: 'Échauffement', cool: 'Retour au calme' };
+
+/* ───────── État ───────── */
+const prog = PROGRAMS.find(p => p.id === store.get('prog')) || PROGRAMS[0];
+const W = prog.weeks;
+const pk = k => prog.id+'-'+k;               // clés propres à chaque programme
+const wkDate = i => new Date(prog.start.getTime() + i*7*DAY);
+let wk = store.get(pk('wk'), Math.max(0, Math.min(W.length-1, Math.floor((Date.now()-prog.start)/(7*DAY)))));
+let va = 0, done = store.get(pk('done'), {});
+let acc = 0, t0 = 0, running = false, cur = -1, cues = {}, lock = null, ac = null;
+let voiceOn = store.get('voice', true), vName = store.get('vname', '');
+
+const sess = () => W[wk][Math.min(va, W[wk].length-1)];
+const total = () => sess().blocks.reduce((a, b) => a + b[1], 0);
+const elapsed = () => running ? acc + (Date.now()-t0)/1000 : acc;
+function locate(e) {                         // → [index du bloc, secondes écoulées dans ce bloc]
+  const b = sess().blocks; let c = 0;
+  for (let i = 0; i < b.length; i++) { if (e < c + b[i][1]) return [i, e-c]; c += b[i][1]; }
+  return [b.length, 0];
+}
+
+if (prog.goal) {
+  const days = Math.ceil((prog.goal.date - new Date())/DAY);
+  $('race').textContent = days > 0 ? 'J-'+days+' · '+prog.goal.label : prog.goal.label;
+}
+
+/* ───────── Son : voix + bips ─────────
+   Sur iPhone, audioSession "transient" = la musique baisse un instant au lieu de s'arrêter.
+   Sur Android, la synthèse vocale baisse déjà la musique toute seule. */
+try { if (navigator.audioSession) navigator.audioSession.type = 'transient'; } catch (e) {}
+
+const frVoices = () => {
+  try { return speechSynthesis.getVoices().filter(v => v.lang && v.lang.toLowerCase().replace('_', '-').startsWith('fr')); }
+  catch (e) { return []; }
+};
+function speak(t) {
+  if (!voiceOn || vName === 'none') return;
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(t), vs = frVoices();
+    u.lang = 'fr-FR';
+    const v = vs.find(x => x.name === vName) || vs.find(x => /fr.FR/i.test(x.lang)) || vs[0];
+    if (v) { u.voice = v; u.lang = v.lang; }
+    speechSynthesis.speak(u);
+  } catch (e) {}
+}
+function fillVoices() {
+  const vs = frVoices(), sel = $('vsel');
+  sel.innerHTML = '';
+  const add = (val, txt) => { const o = document.createElement('option'); o.value = val; o.textContent = txt; sel.appendChild(o); };
+  if (!vs.length) add('', 'Voix du téléphone');
+  vs.forEach((v, i) => add(v.name, 'Voix '+(i+1)+' · '+v.name.replace(/^(Google|Microsoft|Apple)\s*/, '').slice(0, 34)+(v.lang.replace('_', '-') !== 'fr-FR' ? ' ('+v.lang+')' : '')));
+  add('none', 'Bips seulement');
+  sel.value = [...sel.options].some(o => o.value === vName) ? vName : sel.options[0].value;
+}
+function audioOn() {
+  if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+  try { ac && ac.resume(); } catch (e) {}
+}
+function beep(f = 880, d = .12, at = 0) {
+  if (!ac || !voiceOn) return;
+  try {
+    const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + at;
+    o.frequency.value = f;
+    g.gain.setValueAtTime(.0001, t);
+    g.gain.exponentialRampToValueAtTime(.4, t+.01);
+    g.gain.exponentialRampToValueAtTime(.0001, t+d);
+    o.connect(g).connect(ac.destination);
+    o.start(t); o.stop(t+d+.02);
+  } catch (e) {}
+}
+function announce(i) {
+  const b = sess().blocks;
+  if (i >= b.length) { speak('Séance terminée. Bravo, tu peux être fière de toi !'); beep(660, .15); beep(880, .15, .18); beep(1100, .3, .36); return; }
+  const [k, s] = b[i], f = k === 'run' ? 990 : 600;
+  beep(f, .18); beep(f, .18, .25);
+  speak(k === 'warm' ? 'Échauffement : marche '+dur(s) : k === 'cool' ? 'Retour au calme : marche '+dur(s) : lab[k]+', '+dur(s));
+}
+
+/* ───────── Notification « en direct » ─────────
+   Visible sur l'écran verrouillé et dans le volet, avec Pause/Reprendre et Suivant.
+   Mise à jour à chaque bloc, et toutes les 5 s quand l'appli n'est pas à l'écran. */
+let reg = null, lastNotif = 0;
+const canNotify = () => 'Notification' in window && 'serviceWorker' in navigator;
+const notifOn = () => reg && canNotify() && Notification.permission === 'granted' && store.get('notif', false);
+function notify() {
+  if (!notifOn()) return;
+  lastNotif = Date.now();
+  const e = elapsed(), b = sess().blocks, [i, inb] = locate(e);
+  if (i >= b.length) return;
+  const [k, s] = b[i], n = b[i+1];
+  reg.showNotification((running ? '' : 'En pause · ')+lab[k]+' · reste '+mmss(s-inb), {
+    tag: 'coach', renotify: false, silent: true,
+    body: (n ? 'Ensuite : '+lab[n[0]].toLowerCase()+' '+mmss(n[1]) : 'Dernier bloc')+' · séance '+mmss(Math.min(e, total()))+' / '+mmss(total()),
+    icon: 'icons/icon-192.png', badge: 'icons/badge-96.png',
+    actions: [{ action: running ? 'pause' : 'play', title: running ? 'Pause' : 'Reprendre' }, { action: 'skip', title: 'Suivant' }]
+  }).catch(() => {});
+}
+function clearNotif() {
+  if (reg) reg.getNotifications({ tag: 'coach' }).then(ns => ns.forEach(n => n.close())).catch(() => {});
+}
+function renderNotifBtn() {
+  const btn = $('notif');
+  btn.hidden = !canNotify() || !reg;
+  btn.setAttribute('aria-pressed', !!notifOn());
+}
+
+/* ───────── Affichage ───────── */
+function renderWeeks() {
+  $('weeks').innerHTML = W.map((w, i) => `<button class="wk${done[i] ? ' done' : ''}" data-i="${i}" aria-pressed="${i === wk}"><b>Sem. ${i+1}</b><span>${fd(wkDate(i))}</span></button>`).join('');
+  $('vars').innerHTML = W[wk].map((x, i) => `<button class="var" data-v="${i}" aria-pressed="${i === va}">${x.name}</button>`).join('')
+    + (sess().info ? `<span class="race">${sess().info}</span>` : '');
+}
+function renderTrack() {
+  const t = total();
+  $('track').innerHTML = sess().blocks.map((b, i) => `<div class="seg${b[0] === 'run' ? ' r' : ''}" style="flex:${b[1]/t}"><i id="g${i}"></i></div>`).join('');
+}
+function draw() {
+  const e = elapsed(), t = total(), b = sess().blocks, [i, inb] = locate(e);
+  let changed = false;
+  if (running && i !== cur) { cur = i; cues = {}; changed = true; announce(i); }
+
+  if (i >= b.length) {
+    if (running) { running = false; acc = t; done[wk] = (done[wk] || 0) + 1; store.set(pk('done'), done); renderWeeks(); releaseLock(); clearNotif(); }
+    $('stage').className = 'stage';
+    $('phase').textContent = 'Bravo !';
+    $('time').textContent = '0:00';
+    $('next').textContent = 'Séance terminée. Pense à t\'étirer.';
+    document.title = 'Coach';
+  } else {
+    const [k, s] = b[i], rem = s - inb, r = Math.ceil(rem);
+    if (running) {
+      if (r <= 3 && r >= 1 && !cues['b'+r]) { cues['b'+r] = 1; beep(r === 1 ? 1200 : 880, .09); }
+      if (s >= 180 && rem <= 60 && !cues.m) { cues.m = 1; speak('Encore une minute'); }
+      if (k === 'run' && s >= 600 && inb >= s/2 && !cues.h) { cues.h = 1; speak('Mi-temps, continue comme ça'); }
+      if (changed || (document.hidden && Date.now() - lastNotif > 5000)) notify();
+    }
+    $('stage').className = 'stage '+(k === 'run' ? 'run' : 'walk');
+    $('phase').textContent = e === 0 && !running ? 'Prête ?' : lab[k];
+    $('time').textContent = mmss(rem);
+    const n = b[i+1];
+    $('next').textContent = n ? 'Ensuite : '+lab[n[0]].toLowerCase()+' '+mmss(n[1]) : 'Dernier bloc, tu y es presque';
+    document.title = running ? mmss(rem)+' · '+lab[k] : 'Coach';
+  }
+  b.forEach((x, j) => { const g = $('g'+j); if (g) g.style.width = (j < i ? 100 : j === i ? Math.min(100, inb/x[1]*100) : 0)+'%'; });
+  $('el').textContent = 'Écoulé '+mmss(Math.min(e, t));
+  $('rest').textContent = 'Reste '+mmss(t - e);
+  $('bk').textContent = i < b.length ? 'Bloc '+(i+1)+'/'+b.length : '';
+  $('play').setAttribute('aria-label', running ? 'Pause' : 'Démarrer');
+  $('pi').innerHTML = running ? '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>' : '<path d="M8 5v14l11-7z"/>';
+}
+
+/* ───────── Contrôles ───────── */
+async function getLock() { try { lock = await navigator.wakeLock.request('screen'); } catch (e) {} }
+function releaseLock() { try { lock && lock.release(); } catch (e) {} lock = null; }
+function setTo(e) { acc = Math.max(0, Math.min(total(), e)); t0 = Date.now(); cur = running ? -1 : cur; draw(); }
+function reset() { running = false; acc = 0; cur = -1; cues = {}; releaseLock(); clearNotif(); try { speechSynthesis.cancel(); } catch (e) {} draw(); }
+function togglePlay() {
+  audioOn();
+  if (running) { acc = elapsed(); running = false; releaseLock(); speak('Pause'); }
+  else { if (acc >= total()) acc = 0; t0 = Date.now(); running = true; cur = -1; getLock(); }
+  draw();
+  if (!running) notify();
+}
+function skip() {
+  const [i] = locate(elapsed()), b = sess().blocks; let c = 0;
+  for (let j = 0; j <= i && j < b.length; j++) c += b[j][1];
+  setTo(c);
+  if (!running) notify();
+}
+function prev() {
+  const [i, inb] = locate(elapsed()), b = sess().blocks; let c = 0;
+  const tgt = inb < 3 && i > 0 ? i-1 : i;
+  for (let j = 0; j < tgt; j++) c += b[j][1];
+  setTo(c);
+}
+
+$('play').addEventListener('click', togglePlay);
+$('reset').addEventListener('click', reset);
+$('skip').addEventListener('click', skip);
+$('prev').addEventListener('click', prev);
+$('voice').addEventListener('click', () => {
+  voiceOn = !voiceOn; store.set('voice', voiceOn);
+  $('voice').setAttribute('aria-pressed', voiceOn);
+  if (!voiceOn) try { speechSynthesis.cancel(); } catch (e) {}
+});
+$('weeks').addEventListener('click', e => {
+  const b = e.target.closest('.wk'); if (!b) return;
+  wk = +b.dataset.i; va = 0; store.set(pk('wk'), wk);
+  reset(); renderWeeks(); renderTrack(); draw();
+});
+$('vars').addEventListener('click', e => {
+  const b = e.target.closest('.var'); if (!b) return;
+  va = +b.dataset.v; reset(); renderWeeks(); renderTrack(); draw();
+});
+$('vsel').addEventListener('change', e => { vName = e.target.value; store.set('vname', vName); });
+$('vtest').addEventListener('click', () => {
+  audioOn();
+  const was = voiceOn; voiceOn = true;
+  if (vName === 'none') { beep(880, .09); beep(880, .09, .5); beep(1200, .09, 1); }
+  else speak('Cours, 2 minutes. Tu gères !');
+  voiceOn = was;
+});
+$('notif').addEventListener('click', async () => {
+  if (notifOn()) { store.set('notif', false); clearNotif(); }
+  else {
+    const p = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
+    if (p === 'granted') { store.set('notif', true); if (running || acc > 0) notify(); }
+    else alert('Les notifications sont bloquées : autorise-les dans les réglages du téléphone pour Coach.');
+  }
+  renderNotifBtn();
+});
+document.addEventListener('keydown', e => { if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); togglePlay(); } });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && running) { getLock(); draw(); }
+  if (document.hidden && running) notify();
+});
+
+/* ───────── Service worker : hors ligne + boutons de la notification ───────── */
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').then(r => { reg = r; renderNotifBtn(); }).catch(() => {});
+  navigator.serviceWorker.addEventListener('message', e => {
+    const cmd = e.data && e.data.cmd;
+    if (cmd === 'pause' && running) togglePlay();
+    if (cmd === 'play' && !running) togglePlay();
+    if (cmd === 'skip') skip();
+  });
+}
+
+/* ───────── Horloge ─────────
+   Le temps est calculé à partir de l'heure réelle, donc il reste juste même si le
+   téléphone ralentit l'appli. Le tic vient d'un worker : moins freiné en arrière-plan. */
+let ticker = null;
+try {
+  const src = 'setInterval(()=>postMessage(0),250)';
+  ticker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+  ticker.onmessage = () => { if (running) draw(); };
+} catch (e) { setInterval(() => { if (running) draw(); }, 250); }
+
+/* ───────── Démarrage ───────── */
+$('voice').setAttribute('aria-pressed', voiceOn);
+fillVoices();
+try { speechSynthesis.addEventListener('voiceschanged', fillVoices); } catch (e) {}
+renderWeeks(); renderTrack(); draw();
+const selWk = document.querySelector('.wk[aria-pressed=true]');
+if (selWk) selWk.scrollIntoView({ inline: 'center', block: 'nearest' });
+}
+</script>
+</body>
+</html>
