@@ -1,0 +1,75 @@
+# Construit l'APK de l'appli Android et le publie dans les Releases du dépôt.
+# Lien toujours à jour : https://github.com/<compte>/coach/releases/latest/download/Coach.apk
+name: Android
+
+on:
+  push:
+    branches: [main]
+    paths: ['mobile/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx expo prebuild -p android --no-install
+
+      - name: Build
+        working-directory: mobile/android
+        run: ./gradlew assembleRelease --console=plain -PreactNativeArchitectures=arm64-v8a,x86_64
+
+      # Signature avec la clé de Coach si elle est dans les secrets du dépôt,
+      # sinon l'APK garde la clé par défaut d'Expo (installable aussi).
+      - name: Sign
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > coach.jks
+            BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+            "$BT/apksigner" sign --ks coach.jks --ks-key-alias coach \
+              --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD --out Coach.apk "$APK"
+            rm coach.jks
+          else
+            cp "$APK" Coach.apk
+          fi
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "android-$BUILD_NUMBER" Coach.apk \
+            --title "Coach Android $BUILD_NUMBER" \
+            --notes "Télécharger Coach.apk sur le téléphone et l'ouvrir pour installer ou mettre à jour." \
+            --latest
